@@ -1286,6 +1286,10 @@ app.post('/api/tasks/:id/notes', authenticateTokenOrApiKey, (req, res) => {
 app.post('/api/tasks/:id/resolve', authenticateTokenOrApiKey, (req, res) => {
   const { id } = req.params;
   const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  // Horas a cargar si la tarea no tiene (Service Catalog manda 1 cuando la alerta estuvo abierta
+  // más de 24 h: alguien trabajó en ella). Si ya tiene horas cargadas a mano, no se tocan.
+  const addHours = Number(req.body?.hours);
+  const setHours = Number.isFinite(addHours) && addHours > 0 && addHours <= 24 ? addHours : null;
 
   db.get('SELECT * FROM tasks WHERE id = ?', [id], (err, task) => {
     if (err) {
@@ -1299,15 +1303,16 @@ app.post('/api/tasks/:id/resolve', authenticateTokenOrApiKey, (req, res) => {
     if (task.status === 'completed') return res.json({ success: true, alreadyCompleted: true });
 
     const now = new Date().toISOString();
+    const hoursSql = setHours && !(Number(task.hours) > 0) ? ', hours = ?' : '';
     const finish = () => db.run(
-      `UPDATE tasks SET status = 'completed', finished = 1, completed_at = ? WHERE id = ?`,
-      [now, id],
+      `UPDATE tasks SET status = 'completed', finished = 1, completed_at = ?${hoursSql} WHERE id = ?`,
+      hoursSql ? [now, setHours, id] : [now, id],
       (updateErr) => {
         if (updateErr) {
           console.error('❌ Error resolving task:', updateErr);
           return res.status(500).json({ error: 'Database error resolving task' });
         }
-        logActivity('completed', 'task', id, task.description, { type: task.type, reportedBy: task.reported_by, auto: true }, req.user?.id);
+        logActivity('completed', 'task', id, task.description, { type: task.type, reportedBy: task.reported_by, auto: true, hours: hoursSql ? setHours : undefined }, req.user?.id);
         res.json({ success: true });
       }
     );
