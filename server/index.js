@@ -1325,6 +1325,69 @@ app.post('/api/tasks/:id/resolve', authenticateTokenOrApiKey, (req, res) => {
   });
 });
 
+// Reapertura desde integraciones (Service Catalog): la misma alerta volvió dentro de las 24 h del
+// cierre automático, así que se reabre esa tarea con una nota en vez de crear otra.
+app.post('/api/tasks/:id/reopen', authenticateTokenOrApiKey, (req, res) => {
+  const { id } = req.params;
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  db.get('SELECT * FROM tasks WHERE id = ?', [id], (err, task) => {
+    if (err) return res.status(500).json({ error: 'Database error' });
+    if (!task) return res.status(404).json({ error: 'Task not found' });
+    if (req.user?.id === 'api-integration' && !String(task.reported_by || '').startsWith('integration:')) {
+      return res.status(403).json({ error: 'Only tasks created by an integration can be reopened with the API key' });
+    }
+    db.run(`UPDATE tasks SET status = 'in_progress', finished = 0, completed_at = NULL WHERE id = ?`, [id], (uErr) => {
+      if (uErr) return res.status(500).json({ error: 'Database error reopening task' });
+      logActivity('reopened', 'task', id, task.description, { reportedBy: task.reported_by, auto: true }, req.user?.id);
+      if (!note) return res.json({ success: true });
+      db.run('INSERT INTO task_notes (id, task_id, note) VALUES (?, ?, ?)', [crypto.randomUUID(), id, note], () => res.json({ success: true }));
+    });
+  });
+});
+
+// Unificar tareas de integraciones: la misma alerta se abrió y cerró varias veces (un problema que no
+// se terminó de arreglar). Las notas y la descripción de cada tarea "from" pasan como nota a la que
+// queda (:id) y las "from" se borran. "hours" se carga en la que queda si no tiene horas.
+app.post('/api/tasks/:id/merge', authenticateTokenOrApiKey, async (req, res) => {
+  const { id } = req.params;
+  const from = Array.isArray(req.body?.from) ? req.body.from.map(String).filter(x => x && x !== id) : [];
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  const hours = Number(req.body?.hours);
+  if (!from.length) return res.status(400).json({ error: 'from (lista de ids) es obligatorio' });
+  const get = (sql, p) => new Promise((ok, ko) => db.get(sql, p, (e, r) => e ? ko(e) : ok(r)));
+  const all = (sql, p) => new Promise((ok, ko) => db.all(sql, p, (e, r) => e ? ko(e) : ok(r)));
+  const run = (sql, p) => new Promise((ok, ko) => db.run(sql, p, (e) => e ? ko(e) : ok()));
+  const isIntegration = (t) => String(t?.reported_by || '').startsWith('integration:');
+  try {
+    const keep = await get('SELECT * FROM tasks WHERE id = ?', [id]);
+    if (!keep) return res.status(404).json({ error: 'Task not found' });
+    if (req.user?.id === 'api-integration' && !isIntegration(keep)) {
+      return res.status(403).json({ error: 'Only tasks created by an integration can be merged with the API key' });
+    }
+    const others = await all(`SELECT * FROM tasks WHERE id IN (${from.map(() => '?').join(',')}) ORDER BY date ASC`, from);
+    let merged = 0;
+    for (const t of others) {
+      if (req.user?.id === 'api-integration' && !isIntegration(t)) continue;
+      const notes = await all('SELECT note, created_at FROM task_notes WHERE task_id = ? ORDER BY created_at ASC', [t.id]);
+      const head = String(t.description || '').split('\n')[0];
+      const body = [`Unificada (tarea del ${t.date}): ${head}`, ...notes.map(n => `— ${n.note}`)].join('\n');
+      await run('INSERT INTO task_notes (id, task_id, note) VALUES (?, ?, ?)', [crypto.randomUUID(), id, body]);
+      await run('DELETE FROM task_notes WHERE task_id = ?', [t.id]);
+      await run('DELETE FROM tasks WHERE id = ?', [t.id]);
+      logActivity('deleted', 'task', t.id, t.description, { mergedInto: id, auto: true }, req.user?.id);
+      merged++;
+    }
+    if (Number.isFinite(hours) && hours > 0 && hours <= 24 && !(Number(keep.hours) > 0)) {
+      await run('UPDATE tasks SET hours = ? WHERE id = ?', [hours, id]);
+    }
+    if (note) await run('INSERT INTO task_notes (id, task_id, note) VALUES (?, ?, ?)', [crypto.randomUUID(), id, note]);
+    res.json({ success: true, merged });
+  } catch (e) {
+    console.error('❌ Error merging tasks:', e);
+    res.status(500).json({ error: 'Database error merging tasks' });
+  }
+});
+
 app.delete('/api/tasks/:id/notes/:noteId', authenticateToken, (req, res) => {
   db.run(
     'DELETE FROM task_notes WHERE id = ? AND task_id = ?',
