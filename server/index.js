@@ -460,6 +460,19 @@ const reportAccess = (client, k) => {
   return new Date() <= new Date(`${REPORT_SLUG_ONLY_UNTIL}T23:59:59`) ? 'legacy' : null;
 };
 
+// Período del reporte público: un mes (1-12) o el año entero (month = 'all', para que el cliente
+// confirme todo el año de una vez). Fechas YYYY-MM-DD como se guardan en tasks.date.
+const reportRange = (year, month) => {
+  const y = parseInt(year, 10);
+  if (!Number.isInteger(y) || y < 2000 || y > 2100) return null;
+  if (month === 'all') return { from: `${y}-01-01`, to: `${y}-12-31` };
+  const m = parseInt(month, 10);
+  if (!Number.isInteger(m) || m < 1 || m > 12) return null;
+  const last = new Date(y, m, 0).getDate();
+  const mm = String(m).padStart(2, '0');
+  return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${String(last).padStart(2, '0')}` };
+};
+
 // Activity logging helper function
 const logActivity = (action, entityType, entityId, entityName, details = null, userId = 'system') => {
   const id = `log-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
@@ -1811,8 +1824,8 @@ app.get('/api/public/client-report/:slug/:year/:month', (req, res) => {
       return res.status(403).json({ error: 'Este link ya no es válido. Pedí el link actualizado.' });
     }
 
-    const startDate = new Date(parseInt(year), parseInt(month) - 1, 1);
-    const endDate = new Date(parseInt(year), parseInt(month), 0, 23, 59, 59);
+    const range = reportRange(year, month);
+    if (!range) return res.status(400).json({ error: 'Período inválido' });
 
     db.all(
       `SELECT * FROM tasks
@@ -1821,7 +1834,7 @@ app.get('/api/public/client-report/:slug/:year/:month', (req, res) => {
        AND date <= ?
        AND (finished = 1 OR type = 'insumos')
        ORDER BY date DESC`,
-      [client.id, startDate.toISOString().split('T')[0], endDate.toISOString().split('T')[0]],
+      [client.id, range.from, range.to],
       (err, tasks) => {
         if (err) {
           console.error('Error fetching tasks:', err);
@@ -1906,7 +1919,7 @@ app.get('/api/public/client-report/:slug/:year/:month', (req, res) => {
                   client: clientData,
                   tasks: mappedTasks,
                   projects: mappedProjects,
-                  month: parseInt(month),
+                  month: month === 'all' ? 0 : parseInt(month),
                   year: parseInt(year)
                 });
               }
@@ -1946,12 +1959,12 @@ app.post('/api/public/client-report/:slug/:year/:month/selections', (req, res) =
       return res.status(403).json({ error: 'Este link no permite enviar la selección. Pedí el link actualizado.' });
     }
 
-    const startDate = new Date(parseInt(year), parseInt(month) - 1, 1);
-    const endDate = new Date(parseInt(year), parseInt(month), 0, 23, 59, 59);
+    const range = reportRange(year, month);
+    if (!range) return res.status(400).json({ error: 'Período inválido' });
 
     db.all(
       `SELECT id FROM tasks WHERE client_id = ? AND date >= ? AND date <= ? AND (finished = 1 OR type = 'insumos')`,
-      [client.id, startDate.toISOString().split('T')[0], endDate.toISOString().split('T')[0]],
+      [client.id, range.from, range.to],
       (rowsErr, rows) => {
         if (rowsErr) {
           console.error('Error fetching tasks for selection:', rowsErr);
