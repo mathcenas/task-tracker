@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { clientReportUrl } from '../utils/reportUrl';
+import { clientReportUrl, clientYearReportUrl } from '../utils/reportUrl';
 import { useApp } from '../context/AppContext';
 import { format, isToday, isTomorrow, isYesterday, startOfMonth, endOfMonth, isWithinInterval, subMonths, addMonths, parseISO } from 'date-fns';
 import { Download, Plus, AlertTriangle, FileText, Pencil, Package, DollarSign, Clock, Calendar, ChevronLeft, ChevronRight, BarChart3, TrendingUp, Trash2, ChevronDown, ChevronUp, Users, CalendarDays, Archive, ArchiveRestore, EyeOff, Eye, Receipt, CheckCheck, ListChecks, Folders, X } from 'lucide-react';
@@ -894,6 +894,23 @@ export function ClientDashboard() {
                       >
                         <Calendar className="w-4 h-4 mr-2" />
                         Copy Client URL
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!client.slug) { alert(`❌ Error: Client slug not found for "${client.name}".`); return; }
+                          const answer = window.prompt('¿Qué año querés que confirme el cliente?', String(selectedMonth.getFullYear()));
+                          const year = parseInt(answer || '', 10);
+                          if (!year) return;
+                          const url = clientYearReportUrl(client, year);
+                          navigator.clipboard.writeText(url);
+                          alert(`✅ Link del resumen anual ${year} copiado.${client.taskSelectionEnabled ? '' : '\n\nOjo: este cliente no tiene activada la selección de tareas, así que va a ver el resumen pero no va a poder confirmar.'}\n\n${url}`);
+                        }}
+                        title="Link para que el cliente confirme las tareas e insumos de todo un año"
+                        className="inline-flex items-center px-3 py-2 border border-cyan-300 rounded-lg shadow-sm text-sm font-medium text-cyan-700 bg-white hover:bg-cyan-50 dark:border-cyan-600 dark:bg-gray-800 dark:text-cyan-400 dark:hover:bg-cyan-900/20"
+                      >
+                        <Calendar className="w-4 h-4 mr-2" />
+                        Link anual
                       </button>
                       <button
                         onClick={async (e) => {

@@ -13,6 +13,7 @@ import { ClientForm } from './components/ClientForm';
 import { TaskForm } from './components/TaskForm';
 import { EditTask } from './components/EditTask';
 import { PublicMonthlyReport } from './components/PublicMonthlyReport';
+import { PublicYearlyReport } from './components/PublicYearlyReport';
 import { PublicStatusPage } from './components/PublicStatusPage';
 import { PublicOnboardingForm } from './components/PublicOnboardingForm';
 import { OnboardingAdminPanel } from './components/OnboardingAdminPanel';
@@ -48,6 +49,7 @@ export default function App() {
             endpoints), so AppProvider stays out of this subtree entirely -
             otherwise it tries to load authenticated app data on every public
             page load and fails with noisy 401s in the console. */}
+        <Route path="/report/:clientSlug/:year/anual" element={<PublicYearlyReport />} />
         <Route path="/report/:clientSlug/:year/:month" element={<PublicMonthlyReport />} />
         <Route path="/status/:slug" element={<PublicStatusPage />} />
         <Route path="/onboarding" element={<PublicOnboardingForm />} />
