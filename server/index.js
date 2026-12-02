@@ -473,6 +473,13 @@ const reportRange = (year, month) => {
   return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${String(last).padStart(2, '0')}` };
 };
 
+// Filtro opcional de proyectos del link público (?p=id1,id2): solo esas tareas se muestran y se
+// confirman. Devuelve el fragmento SQL y sus parámetros ('' si no hay filtro).
+const reportProjectFilter = (p) => {
+  const ids = String(p || '').split(',').map(x => x.trim()).filter(x => /^[\w-]{1,64}$/.test(x)).slice(0, 50);
+  return ids.length ? { sql: ` AND project_id IN (${ids.map(() => '?').join(',')})`, params: ids } : { sql: '', params: [] };
+};
+
 // Activity logging helper function
 const logActivity = (action, entityType, entityId, entityName, details = null, userId = 'system') => {
   const id = `log-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
@@ -1827,14 +1834,15 @@ app.get('/api/public/client-report/:slug/:year/:month', (req, res) => {
     const range = reportRange(year, month);
     if (!range) return res.status(400).json({ error: 'Período inválido' });
 
+    const pf = reportProjectFilter(req.query.p);
     db.all(
       `SELECT * FROM tasks
        WHERE client_id = ?
        AND date >= ?
        AND date <= ?
-       AND (finished = 1 OR type = 'insumos')
+       AND (finished = 1 OR type = 'insumos')${pf.sql}
        ORDER BY date DESC`,
-      [client.id, range.from, range.to],
+      [client.id, range.from, range.to, ...pf.params],
       (err, tasks) => {
         if (err) {
           console.error('Error fetching tasks:', err);
@@ -1962,9 +1970,10 @@ app.post('/api/public/client-report/:slug/:year/:month/selections', (req, res) =
     const range = reportRange(year, month);
     if (!range) return res.status(400).json({ error: 'Período inválido' });
 
+    const pf = reportProjectFilter(req.query.p);
     db.all(
-      `SELECT id FROM tasks WHERE client_id = ? AND date >= ? AND date <= ? AND (finished = 1 OR type = 'insumos')`,
-      [client.id, range.from, range.to],
+      `SELECT id FROM tasks WHERE client_id = ? AND date >= ? AND date <= ? AND (finished = 1 OR type = 'insumos')${pf.sql}`,
+      [client.id, range.from, range.to, ...pf.params],
       (rowsErr, rows) => {
         if (rowsErr) {
           console.error('Error fetching tasks for selection:', rowsErr);
@@ -1986,7 +1995,7 @@ app.post('/api/public/client-report/:slug/:year/:month/selections', (req, res) =
         Promise.all(updates)
           .then(() => {
             const excludedCount = validIds.length - selectedSet.size;
-            logActivity('client task selection', 'client', client.id, client.name, { month, year, selectedCount: selectedSet.size, excludedCount, totalCount: validIds.length }, 'system');
+            logActivity('client task selection', 'client', client.id, client.name, { month, year, projects: pf.params.length ? pf.params : undefined, selectedCount: selectedSet.size, excludedCount, totalCount: validIds.length }, 'system');
             res.json({ success: true, selectedCount: selectedSet.size, excludedCount });
           })
           .catch((updateErr) => {
