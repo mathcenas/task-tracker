@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { clientReportUrl } from '../utils/reportUrl';
+import { clientReportUrl, clientYearReportUrl } from '../utils/reportUrl';
 import { useApp } from '../context/AppContext';
 import {
   format, startOfMonth, endOfMonth, subMonths, addMonths,
@@ -350,6 +350,16 @@ export function ReportsPage() {
     const url = clientReportUrl(selectedClient, d.getFullYear(), d.getMonth() + 1);
     navigator.clipboard.writeText(url);
     alert(`URL copied!\n\n${url}`);
+  };
+
+  // Link del resumen anual para que el cliente confirme horas e insumos del año (con los proyectos elegidos)
+  const copyYearConfirmUrl = () => {
+    if (!selectedClient?.slug) { alert('Client has no slug.'); return; }
+    if (selectedYear === 'all') return;
+    const url = clientYearReportUrl(selectedClient, parseInt(selectedYear, 10), selectedProjectIds);
+    navigator.clipboard.writeText(url);
+    const scope = selectedProjectIds.length ? ` (${projectFilterLabel})` : ' (todos los proyectos)';
+    alert(`✅ Link anual ${selectedYear}${scope} copiado.${selectedClient.taskSelectionEnabled ? '' : '\n\nOjo: este cliente no tiene activada la selección de tareas: va a ver el resumen pero no va a poder confirmar. Activala en la ficha del cliente.'}\n\n${url}`);
   };
 
   const canExport = !!selectedClient && (previewStats?.taskCount ?? 0) > 0;
@@ -733,6 +743,18 @@ export function ReportsPage() {
               >
                 <Globe className="w-4 h-4" />
                 Copy Public Report URL
+              </button>
+            )}
+
+            {exportMode === 'project' && selectedClient?.slug && (
+              <button
+                onClick={copyYearConfirmUrl}
+                disabled={selectedYear === 'all' || !canExport}
+                title={selectedYear === 'all' ? 'Elegí un año para generar el link anual' : 'Link para que el cliente confirme las tareas e insumos del año (de los proyectos elegidos)'}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 border border-cyan-300 dark:border-cyan-700 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 text-cyan-700 dark:text-cyan-400 text-sm font-medium rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {selectedYear === 'all' ? 'Link anual para confirmar (elegí un año)' : `Copiar link anual ${selectedYear} para confirmar`}
               </button>
             )}
 

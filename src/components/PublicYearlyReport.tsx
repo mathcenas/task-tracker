@@ -28,7 +28,15 @@ export function PublicYearlyReport() {
   const { clientSlug, year } = useParams<{ clientSlug: string; year: string }>();
   const [searchParams] = useSearchParams();
   const reportKey = searchParams.get('k');
-  const kq = reportKey ? `?k=${encodeURIComponent(reportKey)}` : '';
+  // ?p=id1,id2: el link es solo de esos proyectos (el servidor filtra lo que se ve y lo que se confirma)
+  const projectFilter = searchParams.get('p') || '';
+  const kq = (() => {
+    const q = new URLSearchParams();
+    if (reportKey) q.set('k', reportKey);
+    if (projectFilter) q.set('p', projectFilter);
+    const str = q.toString();
+    return str ? `?${str}` : '';
+  })();
   const apiUrl = import.meta.env.MODE === 'production' ? '' : (import.meta.env.VITE_API_URL || 'http://localhost:3000');
 
   const [client, setClient] = useState<Client | null>(null);
@@ -70,6 +78,9 @@ export function PublicYearlyReport() {
 
   const rate = client ? getHourlyRateForYear(client, parseInt(year || '0', 10)) : 0;
   const projectName = (id: string) => projects.find(p => p.id === id)?.name ?? '';
+  const filteredProjectNames = projectFilter
+    ? projectFilter.split(',').map(projectName).filter(Boolean)
+    : [];
 
   // Meses con tareas, de enero a diciembre
   const months = useMemo(() => {
@@ -150,7 +161,10 @@ export function PublicYearlyReport() {
               : <span className="text-sm font-semibold text-cyan-700 dark:text-cyan-400">{company?.company_name || 'Cenas IT'}</span>}
           </div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Resumen anual {year}</h1>
-          <p className="text-gray-600 dark:text-gray-300">{client.name}</p>
+          <p className="text-gray-600 dark:text-gray-300">
+            {client.name}
+            {filteredProjectNames.length > 0 && <span className="text-gray-500 dark:text-gray-400"> · {filteredProjectNames.length === 1 ? 'Proyecto' : 'Proyectos'}: {filteredProjectNames.join(', ')}</span>}
+          </p>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6">
             <Stat icon={<Clock className="w-4 h-4" />} label="Horas de servicio" value={hrs(all.hours)} />
@@ -162,7 +176,7 @@ export function PublicYearlyReport() {
 
         {canConfirm && (
           <div className="p-4 rounded-lg bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 text-sm text-cyan-900 dark:text-cyan-200 space-y-1">
-            <p className="font-semibold">Te pedimos que confirmes las tareas de {year}.</p>
+            <p className="font-semibold">Te pedimos que confirmes las tareas de {year}{filteredProjectNames.length > 0 ? ` de ${filteredProjectNames.join(', ')}` : ''}.</p>
             <p>Todas aparecen marcadas. Si alguna no la reconocés o corresponde a otra cuenta, desmarcala: la revisamos antes de facturar. Al final, tocá <strong>Confirmar {year}</strong>.</p>
           </div>
         )}
